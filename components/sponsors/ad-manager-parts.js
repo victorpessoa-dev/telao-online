@@ -169,6 +169,15 @@ export function TypeBadge({ ad }) {
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 
+export function slugifySponsorName(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
 const COLOR_PRESETS = [
   "#050505",
   "#FFFFFF",
@@ -630,6 +639,7 @@ export function SponsorForm({
   const canAdjustMedia = canAdjustImage || hasPendingVideo;
   const [activeTab, setActiveTab] = useState("data");
   const hadPendingAdjustmentRef = useRef(false);
+  const generatedSlugRef = useRef("");
 
   useEffect(() => {
     const hasPendingAdjustment = hasPendingImage || hasPendingVideo;
@@ -644,12 +654,31 @@ export function SponsorForm({
   }, [activeTab, canAdjustMedia, hasPendingImage, hasPendingVideo]);
 
   useEffect(() => {
-    if (!ad.slug && ad.name) {
-      const generated = String(ad.name)
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
-      setAd((prev) => ({ ...prev, slug: generated || "---" }));
+    const generated = slugifySponsorName(ad.name);
+    const current = String(ad.slug || "");
+
+    // An existing record whose slug still matches its name remains in
+    // automatic mode when it is opened for editing.
+    if (!generatedSlugRef.current && current && current === generated) {
+      generatedSlugRef.current = current;
+    }
+
+    // Keep an automatic slug in sync with the name, but never overwrite a
+    // value intentionally typed by the administrator. The old implementation
+    // stored "---" before a name existed, which then blocked auto-generation.
+    if (!generated) {
+      if (current === generatedSlugRef.current || current === "---") {
+        generatedSlugRef.current = "";
+        setAd((prev) => ({ ...prev, slug: "" }));
+      }
+      return;
+    }
+
+    if (!current || current === generatedSlugRef.current || current === "---") {
+      generatedSlugRef.current = generated;
+      if (current !== generated) {
+        setAd((prev) => ({ ...prev, slug: generated }));
+      }
     }
   }, [ad.name, ad.slug]);
 
@@ -717,7 +746,6 @@ export function SponsorForm({
 
         <div className="space-y-2">
           <Label>Slug</Label>
-          {/* Slug é gerado automaticamente a partir do nome; pode ser editado manualmente */}
           <Input
             value={ad.slug || ""}
             onChange={(e) =>
@@ -728,33 +756,30 @@ export function SponsorForm({
               ? "Campo habilitado para edição"
               : "Slug será gerado automaticamente a partir do nome"}
           />
-          {ad.slug && ad.slug !== String(ad.name || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") && (
-            <p className="text-xs text-muted-foreground mt-1">
-              Slug gerado a partir do nome: {ad.slug}
-            </p>
-          )}
-          {!ad.slug && (
-            <p className="text-xs text-muted-foreground mt-1">
-              Slug: {String(ad.name || "")
-                .toLowerCase()
-                .replace(/[^a-z0-9]+/g, "-")
-                .replace(/^-|-$/g, "") || "---"}
-            </p>
-          )}
+          <p className="text-xs text-muted-foreground">
+            {ad.slug
+              ? ad.slug === slugifySponsorName(ad.name)
+                ? `Gerado do nome: ${ad.slug}`
+                : "Slug personalizado. Ele não será alterado ao editar o nome."
+              : "Digite o nome para gerar o slug automaticamente."}
+          </p>
         </div>
 
         <div className="space-y-2">
           <Label>Tipo</Label>
           <Select
-            value={ad.type}
+            value={ad.type === "MASTER" ? "MASTER" : "NORMAL"}
             onValueChange={(value) =>
               setAd((prev) => ({
                 ...prev,
-                type: value,
+                // Radix returns a string. Canonicalize it at the controlled
+                // form boundary so editing never persists a legacy/invalid
+                // type and changing NORMAL ↔ MASTER is immediately reflected.
+                type: value === "MASTER" ? "MASTER" : "NORMAL",
               }))
             }
           >
-            <SelectTrigger>
+            <SelectTrigger aria-label="Tipo de patrocínio">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -762,6 +787,9 @@ export function SponsorForm({
               <SelectItem value="NORMAL">NORMAL</SelectItem>
             </SelectContent>
           </Select>
+          <p className="text-xs text-muted-foreground">
+            A alteração entra na próxima volta completa da programação.
+          </p>
         </div>
       </TabsContent>
 

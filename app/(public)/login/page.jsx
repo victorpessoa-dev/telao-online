@@ -89,9 +89,9 @@ function LoginForm() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-dvh flex-col bg-background">
       <PublicNavbar showLogin={false} />
-      <div className="flex flex-1 items-center justify-center p-6">
+      <div className="flex flex-1 items-center justify-center p-4 sm:p-6">
         <Card className="w-full max-w-md">
           <CardHeader className="space-y-4 text-center">
             <BrandLogo className="mx-auto h-14 w-56" />
@@ -110,6 +110,7 @@ function LoginForm() {
                   required
                   autoComplete="email"
                   aria-invalid={Boolean(error)}
+                  className="h-11"
                 />
               </div>
               <div className="space-y-2">
@@ -123,7 +124,7 @@ function LoginForm() {
                     required
                     autoComplete="current-password"
                     aria-invalid={Boolean(error)}
-                    className="pr-10"
+                    className="h-11 pr-12"
                   />
                   <HoverTip
                     label={showPassword ? "Ocultar senha" : "Mostrar senha"}
@@ -131,7 +132,7 @@ function LoginForm() {
                     <button
                       type="button"
                       onClick={() => setShowPassword((value) => !value)}
-                      className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="absolute right-1 top-1/2 inline-flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label={
                         showPassword ? "Ocultar senha" : "Mostrar senha"
                       }
@@ -164,7 +165,7 @@ function LoginForm() {
                 </div>
               ) : null}
 
-              <Button type="submit" className="w-full" disabled={loading}>
+              <Button type="submit" className="min-h-11 w-full" disabled={loading}>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {loading ? "Entrando..." : "Entrar"}
               </Button>

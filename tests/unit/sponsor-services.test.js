@@ -7,10 +7,14 @@ import {
   updateSponsorForAdmin,
 } from "@/lib/services/sponsors";
 import { syncSponsorDurationsForChurch } from "@/lib/repositories/sponsors";
+import { slugifySponsorName } from "@/components/sponsors/ad-manager-parts";
 
 function createSupabaseRpcMock(responses) {
+  const calls = [];
   return {
-    rpc(name) {
+    calls,
+    rpc(name, args) {
+      calls.push([name, args]);
       if (!(name in responses)) {
         return Promise.resolve({
           data: null,
@@ -102,9 +106,12 @@ function createSupabaseTableMock() {
 }
 
 describe("sponsor services", () => {
+  it("generates stable slugs from names with accents", () => {
+    expect(slugifySponsorName("São José & Filhos")).toBe("sao-jose-filhos");
+    expect(slugifySponsorName("  Empresa   Nova  ")).toBe("empresa-nova");
+  });
   it("builds the public ads payload from sponsors and settings RPCs", async () => {
-    const payload = await getPublicAdsPayload(
-      createSupabaseRpcMock({
+    const supabase = createSupabaseRpcMock({
         get_public_sponsors: [
           {
             id: "sponsor-1",
@@ -126,8 +133,8 @@ describe("sponsor services", () => {
           },
         ],
         get_sponsor_settings: { enabled: true },
-      }),
-    );
+    });
+    const payload = await getPublicAdsPayload(supabase, "church-1");
 
     expect(payload.ads).toHaveLength(1);
     expect(payload.ads[0]).toMatchObject(
@@ -136,15 +143,17 @@ describe("sponsor services", () => {
         src: "https://cdn.example/a.webp",
         duration: 12,
       },
-      "church-1",
     );
     expect(payload.sponsorSettings).toEqual({ enabled: true });
     expect(payload.fetchedAt).toEqual(expect.any(String));
+    expect(supabase.calls).toEqual([
+      ["get_public_sponsors", { church_id_arg: "church-1" }],
+      ["get_sponsor_settings", { church_id_arg: "church-1" }],
+    ]);
   });
 
   it("builds sponsor directory totals", async () => {
-    const payload = await getSponsorDirectoryPayload(
-      createSupabaseRpcMock({
+    const supabase = createSupabaseRpcMock({
         get_public_sponsor_directory: [
           {
             id: "a",
@@ -163,8 +172,8 @@ describe("sponsor services", () => {
             active: true,
           },
         ],
-      }),
-    );
+    });
+    const payload = await getSponsorDirectoryPayload(supabase, "church-1");
 
     expect(payload.totals).toEqual(
       {
@@ -172,8 +181,10 @@ describe("sponsor services", () => {
         totalViews: 5,
         totalSeconds: 65,
       },
-      "church-1",
     );
+    expect(supabase.calls).toEqual([
+      ["get_public_sponsor_directory", { church_id_arg: "church-1" }],
+    ]);
   });
 
   it("does not expose inactive sponsors in public directory payloads", async () => {
@@ -198,6 +209,7 @@ describe("sponsor services", () => {
           },
         ],
       }),
+      "church-1",
     );
 
     expect(payload.advertisers).toHaveLength(1);
@@ -234,6 +246,7 @@ describe("sponsor services", () => {
           },
         }),
         "inactive-id",
+        "church-1",
       ),
     ).resolves.toBeNull();
   });
@@ -246,6 +259,7 @@ describe("sponsor services", () => {
           get_public_sponsor_report: { logs: [], daily: [], totalItems: 0 },
         }),
         "missing-id",
+        "church-1",
       ),
     ).resolves.toBeNull();
   });

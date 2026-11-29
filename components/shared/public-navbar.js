@@ -76,10 +76,10 @@ export default function PublicNavbar({
             <img
               src={BRAND.wordmarkAsset}
               alt={BRAND.name}
-              className="h-7 w-auto max-w-44 object-contain sm:h-8"
+              className="h-7 w-auto max-w-36 object-contain sm:max-w-44 sm:h-8"
             />
           ) : (
-            <span className="min-w-0 truncate text-base font-semibold leading-tight sm:text-lg">
+            <span className="min-w-0 line-clamp-2 text-base font-semibold leading-tight sm:text-lg">
               {profile.parishName}
             </span>
           )}
@@ -93,9 +93,9 @@ export default function PublicNavbar({
         </Link>
         <div className="flex shrink-0 items-center gap-1">
           {showLogin && (
-            <Button asChild size="sm">
+            <Button asChild size="sm" className="min-h-11 px-3.5 sm:min-h-9">
               <Link href="/login">
-                <LogIn className="h-4 w-4" />
+                <LogIn aria-hidden="true" className="h-4 w-4" />
                 Entrar
               </Link>
             </Button>

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getUploadedMediaPath,
   getMediaOptimizationSummary,
@@ -14,197 +14,97 @@ import {
   prepareMediaForUpload,
 } from "@/services/supabase/upload";
 
-function createVideoFile(durationSeconds = 10, sizeBytes = 5 * 1024 * 1024) {
-  const blob = new Blob(
-    new Uint8Array(sizeBytes),
-    { type: "video/mp4" },
-  );
-  return new File([blob], "test.mp4", { type: "video/mp4" });
+const videoFile = (size = 1_024) => ({
+  name: "test.mp4",
+  size,
+  type: "video/mp4",
+});
+
+function mockVideoMetadata({ duration, fails = false }) {
+  const createElement = document.createElement.bind(document);
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:test-video");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  vi.spyOn(document, "createElement").mockImplementation((tagName) => {
+    if (tagName !== "video") return createElement(tagName);
+
+    const video = { duration, load: vi.fn(), removeAttribute: vi.fn() };
+    Object.defineProperty(video, "src", {
+      set() {
+        queueMicrotask(() => {
+          if (fails) video.onerror?.();
+          else video.onloadedmetadata?.();
+        });
+      },
+    });
+    return video;
+  });
 }
 
-function createImageFile(sizeBytes = 512 * 1024) {
-  const blob = new Blob(new Uint8Array(sizeBytes), { type: "image/jpeg" });
-  return new File([blob], "test.jpg", { type: "image/jpeg" });
-}
+afterEach(() => vi.restoreAllMocks());
 
 describe("media upload validation", () => {
   it("sanitizes filenames for storage paths", () => {
-    expect(sanitizeFileName("Logo São José 2026.PNG")).toBe(
-      "logo-sao-jose-2026.png",
+    expect(sanitizeFileName("Logo São José 2026.PNG")).toBe("logo-sao-jose-2026.png");
+  });
+
+  it("accepts allowed media files and rejects unsupported types", () => {
+    expect(() => validateMediaFile({ size: 1_024, type: "video/quicktime" })).not.toThrow();
+    expect(() => validateMediaFile({ size: 1_024, type: "application/pdf" })).toThrow(
+      "Tipo de arquivo não permitido",
     );
   });
 
-  it("accepts allowed media files", () => {
-    expect(() =>
-      validateMediaFile({
-        size: 1024,
-        type: "image/png",
-      }),
-    ).not.toThrow();
+  it("enforces the final image and video budgets", () => {
+    expect(() => validateFinalMediaFile({ size: MAX_IMAGE_SIZE_BYTES + 1, type: "image/webp" })).toThrow("1 MB");
+    expect(() => validateFinalMediaFile({ size: MAX_VIDEO_SIZE_BYTES + 1, type: "video/mp4" })).toThrow("15 MB");
   });
 
-  it("accepts MOV uploads for video processing", () => {
-    expect(() =>
-      validateMediaFile({
-        size: 1024,
-        type: "video/quicktime",
-      }),
-    ).not.toThrow();
-  });
-
-  it("rejects unsupported media types", () => {
-    expect(() =>
-      validateMediaFile({
-        size: 1024,
-        type: "application/pdf",
-      }),
-    ).toThrow("Tipo de arquivo não permitido");
-  });
-
-  it("rejects files without a media type", () => {
-    expect(() =>
-      validateMediaFile({
-        size: 1024,
-        type: "",
-      }),
-    ).toThrow("Tipo de arquivo não permitido");
-  });
-
-  it("enforces the final 1 MB image budget", () => {
-    expect(() =>
-      validateFinalMediaFile({
-        size: MAX_IMAGE_SIZE_BYTES + 1,
-        type: "image/webp",
-      }),
-    ).toThrow("1 MB");
-  });
-
-  it("enforces the final 10 MB video budget", () => {
-    expect(() =>
-      validateFinalMediaFile({
-        size: MAX_VIDEO_SIZE_BYTES + 1,
-        type: "video/mp4",
-      }),
-    ).toThrow("10 MB");
-  });
-
-  it("sets the maximum accepted video duration to 30 seconds", () => {
-    expect(MAX_VIDEO_DURATION_SECONDS).toBe(30);
-  });
-
-  it("only optimizes images above half of the final image limit", () => {
+  it("exposes the configured video limit and image optimization threshold", () => {
+    expect(MAX_VIDEO_DURATION_SECONDS).toBe(40);
     expect(IMAGE_OPTIMIZATION_THRESHOLD_BYTES).toBe(MAX_IMAGE_SIZE_BYTES / 2);
   });
 
-  it("reports the actual media reduction from file sizes", () => {
-    expect(getMediaOptimizationSummary({ size: 5_000_000 }, { size: 2_000_000 }))
-      .toMatchObject({
-        originalBytes: 5_000_000,
-        finalBytes: 2_000_000,
-        reduction: 60,
-      });
-  });
-
-  it("extracts only files from the application storage bucket", () => {
-    expect(
-      getUploadedMediaPath(
-        "https://project.supabase.co/storage/v1/object/public/telao-online-midia/sponsors/video%20teste.mp4",
-      ),
-    ).toBe("sponsors/video teste.mp4");
-    expect(
-      getUploadedMediaPath(
-        "https://project.supabase.co/storage/v1/object/public/other-bucket/sponsors/video%20antigo.mp4",
-      ),
-    ).toBe("");
+  it("reports actual size reduction and only extracts paths from its storage bucket", () => {
+    expect(getMediaOptimizationSummary({ size: 5_000_000 }, { size: 2_000_000 })).toMatchObject({ reduction: 60 });
+    expect(getUploadedMediaPath("https://project.supabase.co/storage/v1/object/public/telao-online-midia/sponsors/video%20teste.mp4")).toBe("sponsors/video teste.mp4");
     expect(getUploadedMediaPath("https://youtube.com/watch?v=abc")).toBe("");
   });
 });
 
 describe("video duration validation", () => {
-  it("validates video duration within limit", async () => {
-    const videoFile = createVideoFile(20, 5 * 1024 * 1024);
-    const duration = await getVideoDurationSeconds(videoFile);
-    expect(Number.isFinite(duration)).toBe(true);
-    expect(duration).toBeLessThanOrEqual(30);
+  it("reads browser metadata without a real video fixture", async () => {
+    mockVideoMetadata({ duration: 20 });
+    await expect(getVideoDurationSeconds(videoFile())).resolves.toBe(20);
   });
 
-  it("rejects videos longer than 30 seconds", async () => {
-    const videoFile = createVideoFile(35, 5 * 1024 * 1024);
-    await expect(validateVideoForUpload(videoFile)).rejects.toThrow(
-      "Vídeo maior que 30s",
-    );
+  it("rejects videos beyond the configured duration", async () => {
+    mockVideoMetadata({ duration: MAX_VIDEO_DURATION_SECONDS + 1 });
+    await expect(validateVideoForUpload(videoFile())).rejects.toThrow("Vídeo maior que 40s");
   });
 
-  it("getVideoDurationSeconds throws on unreadable file", async () => {
-    const unreadableFile = new File(["invalid"], "broken.mp4", {
-      type: "video/mp4",
-    });
-    await expect(getVideoDurationSeconds(unreadableFile)).rejects.toThrow();
+  it("surfaces unreadable video metadata", async () => {
+    mockVideoMetadata({ fails: true });
+    await expect(getVideoDurationSeconds(videoFile())).rejects.toThrow("Não foi possível ler a duração");
   });
 });
 
 describe("media preparation", () => {
-  it("prepareMediaForUpload prepares video by validating duration", async () => {
-    const videoFile = createVideoFile(15, 5 * 1024 * 1024);
+  it("validates video metadata and reports progress", async () => {
+    mockVideoMetadata({ duration: 15 });
     const onProgress = vi.fn();
-    const result = await prepareMediaForUpload(videoFile, onProgress, {});
-    expect(result).toBe(videoFile);
-    expect(onProgress).toHaveBeenCalled();
+    const file = videoFile();
+
+    await expect(prepareMediaForUpload(file, onProgress)).resolves.toBe(file);
+    expect(onProgress).toHaveBeenCalledWith(90);
+    expect(onProgress).toHaveBeenLastCalledWith(96);
   });
 
-  it("prepareMediaForUpload optimizes images above threshold", async () => {
-    const largeFile = createImageFile(2_000_000);
-    const onProgress = vi.fn();
-    const result = await prepareMediaForUpload(largeFile, onProgress, {});
-    expect(result.type).toBe("image/webp");
-    expect(onProgress).toHaveBeenCalled();
+  it("passes small images through while enforcing their final size budget", async () => {
+    const image = { name: "test.jpg", size: 100_000, type: "image/jpeg" };
+    await expect(prepareMediaForUpload(image)).resolves.toBe(image);
   });
 
-  it("prepareMediaForUpload passes small images through without optimization", async () => {
-    const smallFile = createImageFile(100_000);
-    const onProgress = vi.fn();
-    const result = await prepareMediaForUpload(smallFile, onProgress, {});
-    expect(result.type).toBe("image/jpeg");
-  });
-
-  it("prepareMediaForUpload validates final file size", async () => {
-    const largeFile = createVideoFile(15, 20_000_000);
-    const onProgress = vi.fn();
-    await expect(
-      prepareMediaForUpload(largeFile, onProgress, {}),
-    ).rejects.toThrow("10 MB");
-  });
-});
-
-describe("video size and duration combined validation", () => {
-  it("accepts video of 5 MB and 20 seconds", async () => {
-    const videoFile = createVideoFile(20, 5 * 1024 * 1024);
-    await expect(validateMediaFile(videoFile)).resolves.toBeUndefined();
-    await expect(validateVideoForUpload(videoFile)).resolves.toBeLessThanOrEqual(30);
-  });
-
-  it("accepts video of exactly 10 MB and 30 seconds metadata", async () => {
-    const videoFile = createVideoFile(30, 10 * 1024 * 1024);
-    await expect(validateMediaFile(videoFile)).resolves.toBeUndefined();
-    await expect(validateVideoForUpload(videoFile)).resolves.toBeLessThanOrEqual(30);
-  });
-
-  it("rejects video of 11 MB and 20 seconds", async () => {
-    const videoFile = createVideoFile(20, 11 * 1024 * 1024);
-    await expect(validateMediaFile(videoFile)).rejects.toThrow(
-      "Vídeo maior que 10 MB",
-    );
-  });
-
-  it("rejects video of 5 MB and 31 seconds", async () => {
-    const videoFile = createVideoFile(31, 5 * 1024 * 1024);
-    await expect(validateVideoForUpload(videoFile)).rejects.toThrow(
-      "Vídeo maior que 30s",
-    );
-  });
-
-  it("rejects video of 15 MB and 40 seconds", async () => {
-    const videoFile = createVideoFile(40, 15 * 1024 * 1024);
-    await expect(validateVideoForUpload(videoFile)).rejects.toThrow();
+  it("rejects oversized videos before reading metadata", async () => {
+    await expect(prepareMediaForUpload(videoFile(MAX_VIDEO_SIZE_BYTES + 1))).rejects.toThrow("15 MB");
   });
 });

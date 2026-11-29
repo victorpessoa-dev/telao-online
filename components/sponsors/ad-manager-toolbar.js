@@ -12,9 +12,11 @@ export function AdManagerToolbar({
   onOpenCreateDialog,
   metricsEnabled,
   metricsPaused,
+  playbackPaused,
   activeCounts,
   onMetricsToggle,
   onMetricsPauseToggle,
+  onPlaybackPauseToggle,
   masterFilterEnabled,
   onMasterFilterToggle,
 }) {
@@ -96,7 +98,7 @@ export function AdManagerToolbar({
                 id="metrics-normal"
                 className="scale-75 opacity-70 transition-opacity hover:opacity-100"
                 checked={metricsEnabled && !normalPaused}
-                disabled={normalActiveCount === 0}
+                disabled={normalActiveCount === 0 || !metricsEnabled}
                 onCheckedChange={(checked) =>
                   onMetricsPauseToggle("NORMAL", !checked)
                 }
@@ -111,12 +113,28 @@ export function AdManagerToolbar({
                 id="metrics-master"
                 className="scale-75 opacity-70 transition-opacity hover:opacity-100"
                 checked={metricsEnabled && !masterPaused}
-                disabled={masterActiveCount === 0}
+                disabled={masterActiveCount === 0 || !metricsEnabled}
                 onCheckedChange={(checked) =>
                   onMetricsPauseToggle("MASTER", !checked)
                 }
               />
             </label>
+          </div>
+          <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-3">
+            <div className="min-w-0">
+              <div className="text-[11px] font-medium text-foreground/80">
+                Pausar programação
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Congela o anúncio e a sequência atual; ao retomar, o ciclo continua do mesmo ponto.
+              </div>
+            </div>
+            <Switch
+              checked={Boolean(playbackPaused)}
+              disabled={!metricsEnabled}
+              onCheckedChange={onPlaybackPauseToggle}
+              aria-label="Pausar programação do telão"
+            />
           </div>
           {!hasAnyActiveSponsor ? (
             <div className="mt-2 text-[11px] text-destructive/80">
