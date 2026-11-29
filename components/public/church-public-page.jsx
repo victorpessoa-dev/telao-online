@@ -7,6 +7,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import {
   ArrowLeft,
   BarChart3,
+  CalendarDays,
   Clock3,
   Eye,
   Gauge,
@@ -29,6 +30,7 @@ import { normalizeSocialLinks } from "@/components/shared/social-links";
 import StaticMediaFrame from "@/components/shared/static-media-frame";
 import SponsorInvitation from "@/components/public/sponsor-invitation";
 import { mapSponsorRow } from "@/lib/mappers/sponsors";
+import { formatRegistrationDate } from "@/lib/utils/date";
 
 function formatDuration(seconds) {
   const total = Math.max(0, Number(seconds) || 0);
@@ -293,10 +295,7 @@ export default function ChurchPublicPage() {
             </div>
             <div className="mt-11 flex flex-col gap-4 sm:mt-14 sm:flex-row sm:items-end sm:justify-between">
               <div className="min-w-0">
-                <h1
-                  className="truncate text-2xl font-bold sm:text-3xl"
-                  title={church.name}
-                >
+                <h1 className="break-words text-2xl font-bold sm:text-3xl">
                   {church.name}
                 </h1>
                 {church.city && (
@@ -316,7 +315,7 @@ export default function ChurchPublicPage() {
                       rel="noreferrer"
                       aria-label={label}
                       title={label}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-border bg-muted/40 text-muted-foreground transition hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-muted/40 text-muted-foreground transition hover:border-primary/50 hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-9 sm:w-9"
                     >
                       <Icon className="h-4 w-4" />
                       <span className="sr-only">{label}</span>
@@ -368,7 +367,7 @@ export default function ChurchPublicPage() {
           />
         </section>
 
-        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5 sm:flex-row sm:items-center sm:justify-between">
+        <section className="flex flex-col gap-4 rounded-xl border border-border bg-card p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
           <div>
             <h2 className="text-lg font-semibold">Patrocinadores do evento</h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -383,13 +382,13 @@ export default function ChurchPublicPage() {
                 value={searchTerm}
                 onChange={(event) => setSearchTerm(event.target.value)}
                 placeholder="Buscar patrocinador"
-                className="pl-9"
+                className="h-11 pl-9"
               />
             </div>
             <Link
               href={`/${slug}/ads-telao`}
               target="_blank"
-              className="inline-flex shrink-0 items-center gap-2 self-center border-b-2 border-primary pb-1 text-sm font-semibold text-primary transition-colors hover:border-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 self-center rounded-md border border-primary/30 px-3 text-sm font-semibold text-primary transition-colors hover:border-primary hover:bg-primary/10 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0 sm:rounded-none sm:border-x-0 sm:border-t-0 sm:border-b-2 sm:px-0 sm:pb-1 sm:hover:border-foreground sm:hover:bg-transparent sm:hover:text-foreground"
             >
               <Play className="h-4 w-4" />
               Telão
@@ -404,7 +403,7 @@ export default function ChurchPublicPage() {
             description="Não há patrocinadores ativos para exibir no momento."
           />
         ) : (
-          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <section className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
             {paginatedSponsors.map((sponsor, index) => (
               <motion.div
                 key={sponsor.id}
@@ -419,21 +418,29 @@ export default function ChurchPublicPage() {
                   href={`/${slug}/parceiros/${sponsor.slug}`}
                   className="group block h-full rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Card className="h-full overflow-hidden transition group-hover:border-primary/60 group-hover:shadow-md">
+                  <Card className="h-full overflow-hidden transition active:scale-[0.99] group-hover:border-primary/60 group-hover:shadow-md motion-reduce:transition-none">
                     <div className="aspect-video">
                       <SponsorPreview sponsor={sponsor} />
                     </div>
-                    <CardContent className="flex items-center justify-between gap-2 p-3">
+                    <CardContent className="flex items-start justify-between gap-3 p-4 min-[420px]:p-3">
                       <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold">
+                        <h3 className="line-clamp-2 break-words text-sm font-semibold">
                           {sponsor.name}
                         </h3>
                         <p className="mt-1 text-xs text-muted-foreground">
                           {formatDuration(sponsor.duration)} por exibição
                         </p>
+                        {formatRegistrationDate(sponsor.createdAt) ? (
+                          <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+                            <CalendarDays aria-hidden="true" className="h-3 w-3 shrink-0" />
+                            <time dateTime={sponsor.createdAt}>
+                              Cadastrado em {formatRegistrationDate(sponsor.createdAt)}
+                            </time>
+                          </p>
+                        ) : null}
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <Eye className="h-3.5 w-3.5" />
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">
+                        <Eye aria-hidden="true" className="h-3.5 w-3.5" />
                         {sponsor.views}
                       </span>
                     </CardContent>

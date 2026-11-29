@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  CalendarDays,
   Clock3,
   ExternalLink,
   Eye,
@@ -32,6 +33,7 @@ import {
 } from "@/components/sponsors/telao-media";
 import { isSafePublicUrl } from "@/lib/utils/url";
 import { getYouTubeEmbedUrl } from "@/lib/utils/video-source";
+import { formatRegistrationDate } from "@/lib/utils/date";
 
 const REPORT_PAGE_SIZE = 20;
 
@@ -283,18 +285,25 @@ export default function AnuncianteDetalhePage({
             <div className="flex aspect-video items-center justify-center overflow-hidden rounded-t-xl bg-black">
               <MediaPreview advertiser={advertiser} />
             </div>
-            <CardContent className="space-y-4 p-6">
+            <CardContent className="space-y-4 p-4 sm:p-6">
               <div>
-                <div className="mb-2 flex items-center gap-2">
-                  <div className="text-2xl font-bold">{advertiser.name}</div>
+                <div className="mb-2 flex min-w-0 items-center gap-2">
+                  <div className="break-words text-2xl font-bold">{advertiser.name}</div>
                 </div>
                 <div className="text-sm text-muted-foreground">
                   Tipo: {advertiser.type}
                 </div>
               </div>
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <MonitorPlay className="h-4 w-4" />
-                Rota pública: <code>{rotaPublica}</code>
+              <div className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
+               <Link href={rotaPublica} target="_blank">
+                <div className="flex items-center gap-2 font-medium text-foreground">
+                  <MonitorPlay aria-hidden="true" className="h-4 w-4 shrink-0 text-primary" />
+                  URL do Telão
+                </div>
+                <code className="mt-2 block min-w-0 rounded-md bg-background px-2.5 py-2 font-mono text-xs leading-5 text-foreground [overflow-wrap:anywhere]">
+                  {rotaPublica}
+                </code>
+               </Link>
               </div>
               {isSafePublicUrl(advertiser.websiteUrl) ? (
                 <a
@@ -304,8 +313,16 @@ export default function AnuncianteDetalhePage({
                   className="inline-flex max-w-full items-center gap-2 text-sm text-primary hover:underline"
                 >
                   <ExternalLink className="h-4 w-4 shrink-0" />
-                  <span className="truncate">{advertiser.websiteUrl}</span>
+                  <span className="[overflow-wrap:anywhere]">{advertiser.websiteUrl}</span>
                 </a>
+              ) : null}
+              {formatRegistrationDate(advertiser.createdAt) ? (
+                <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <CalendarDays aria-hidden="true" className="h-4 w-4 shrink-0" />
+                  <time dateTime={advertiser.createdAt}>
+                    Cadastrado em {formatRegistrationDate(advertiser.createdAt)}
+                  </time>
+                </div>
               ) : null}
               <div className="text-sm text-muted-foreground">
                 Última exibição: {formatarDataHora(advertiser.lastDisplayedAt)}
@@ -320,15 +337,10 @@ export default function AnuncianteDetalhePage({
                 A previsão é uma estimativa calculada a partir do intervalo
                 médio entre as exibições registradas.
               </div>
-              <Button asChild variant="outline">
-                <Link href={rotaPublica} target="_blank">
-                  Abrir {rotaPublica}
-                </Link>
-              </Button>
             </CardContent>
           </Card>
 
-          <div className="grid grid-cols-1 gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-1">
             <Metric title="Total de exibições" value={totalExibicoes} />
             <Metric
               title="Tempo total exibido"
@@ -393,10 +405,10 @@ export default function AnuncianteDetalhePage({
                 Nenhuma exibição registrada.
               </div>
             ) : (
-              <Accordion type="single" collapsible className="rounded-lg border border-border px-3">
+            <Accordion type="single" collapsible className="rounded-lg border border-border px-3">
                 {sessions.map((session) => (
                   <AccordionItem key={session.id} value={session.id}>
-                    <AccordionTrigger className="hover:no-underline">
+                    <AccordionTrigger className="items-start gap-3 py-4 text-left hover:no-underline sm:items-center">
                       <span className="flex min-w-0 items-center gap-3">
                         <History className="h-4 w-4 shrink-0 text-muted-foreground" />
                         <span className="min-w-0">
@@ -407,7 +419,7 @@ export default function AnuncianteDetalhePage({
                           </span>
                         </span>
                       </span>
-                      <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal tabular-nums text-muted-foreground sm:mt-0 sm:grid sm:shrink-0 sm:grid-cols-[4.5rem_5rem] sm:gap-2 sm:text-sm">
+                      <span className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs font-normal tabular-nums text-muted-foreground sm:mt-0 sm:w-auto sm:shrink-0 sm:grid sm:grid-cols-[4.5rem_5rem] sm:gap-2 sm:text-sm">
                         <span className="flex items-center justify-end gap-1 whitespace-nowrap"><Eye className="h-4 w-4 shrink-0" />{session.viewsCount}</span>
                         <span className="flex items-center justify-end gap-1 whitespace-nowrap"><Clock3 className="h-4 w-4 shrink-0" />{formatarTempo(session.totalSeconds)}</span>
                       </span>
@@ -451,7 +463,7 @@ function Metric({ title, value }) {
         <CardTitle className="text-sm text-muted-foreground">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        <div className="text-3xl font-bold">{value}</div>
+        <div className="break-words text-2xl font-bold tabular-nums sm:text-3xl">{value}</div>
       </CardContent>
     </Card>
   );

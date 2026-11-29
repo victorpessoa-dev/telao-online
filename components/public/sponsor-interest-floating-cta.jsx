@@ -23,7 +23,7 @@ export default function SponsorInterestFloatingCta({ slug }) {
     <>
       <Link
         href={interestPath}
-        className="fixed bottom-4 right-4 z-30 inline-flex items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-xl focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200 sm:hidden"
+        className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-30 inline-flex min-h-11 items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground shadow-xl transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-cyan-200 motion-reduce:transition-none sm:hidden"
       >
         <Handshake className="h-4 w-4" />
         Seja Parceiro

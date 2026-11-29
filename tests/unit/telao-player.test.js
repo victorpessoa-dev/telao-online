@@ -65,6 +65,12 @@ describe("telao player helpers", () => {
   it("prioritizes the current Telão duration settings for every sponsor", () => {
     expect(getMediaDuration({ mediaType: "image", duration: 4 }, { image: 12 })).toBe(12);
     expect(getMediaDuration({ mediaType: "video", duration: 4 }, { video: 24 })).toBe(24);
+    expect(
+      getMediaDuration(
+        { mediaType: "video", duration: 4, scheduleDuration: 15 },
+        { video: 24 },
+      ),
+    ).toBe(15);
     expect(getMediaDuration({ mediaType: "video" }, { video: 24 })).toBe(24);
     expect(getMediaDuration({ mediaType: "image", duration: 4 })).toBe(4);
   });

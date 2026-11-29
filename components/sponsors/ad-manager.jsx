@@ -76,8 +76,28 @@ import {
 } from "@/components/sponsors/ad-manager-toolbar";
 import { validatePublicVideoSource } from "@/lib/utils/video-source";
 import { flushPendingSponsorLogs } from "@/lib/services/sponsor-log-flush";
+import { formatRegistrationDate } from "@/lib/utils/date";
 
 const ADMIN_PAGE_SIZE = 10;
+
+function hasPersistedSponsorChanges(currentAd, nextAd) {
+  const normalizeText = (value) => String(value || "").trim();
+
+  return (
+    normalizeText(currentAd?.name) !== normalizeText(nextAd?.name) ||
+    (currentAd?.type === "MASTER" ? "MASTER" : "NORMAL") !==
+      (nextAd?.type === "MASTER" ? "MASTER" : "NORMAL") ||
+    normalizeText(currentAd?.src) !== normalizeText(nextAd?.src) ||
+    (currentAd?.mediaType === "video" ? "video" : "image") !==
+      (nextAd?.mediaType === "video" ? "video" : "image") ||
+    normalizeText(currentAd?.websiteUrl) !== normalizeText(nextAd?.websiteUrl) ||
+    Math.max(3, Number(currentAd?.duration) || 3) !==
+      Math.max(3, Number(nextAd?.duration) || 3) ||
+    Boolean(currentAd?.active) !== Boolean(nextAd?.active) ||
+    normalizeText(currentAd?.slug).toLowerCase() !==
+      normalizeText(nextAd?.slug).toLowerCase()
+  );
+}
 
 function AdManagerSkeleton() {
   return (
@@ -370,9 +390,12 @@ export default function AdManager({
         activeSponsorCounts.MASTER === 0 ||
         Boolean(sponsorSettings.metricsPaused?.MASTER),
     };
+    // Pausing both kinds must not end the event: ending it revokes the
+    // official session and makes a later resume silently stop counting.
+    // Only an empty programme automatically turns the event off.
     const nextEnabled =
       activeSponsorCounts.NORMAL > 0 || activeSponsorCounts.MASTER > 0
-        ? !(nextPaused.NORMAL && nextPaused.MASTER)
+        ? sponsorSettings.metricsEnabled
         : false;
 
     if (
@@ -597,6 +620,7 @@ export default function AdManager({
         }
         await updateSponsorSettings({
           metricsEnabled: checked,
+          playbackPaused: checked ? sponsorSettings.playbackPaused : false,
           metricsPaused: checked
             ? {
                 NORMAL: activeSponsorCounts.NORMAL === 0,
@@ -619,6 +643,7 @@ export default function AdManager({
       activeSponsorCounts.NORMAL,
       churchId,
       openOfficialDisplay,
+      sponsorSettings.playbackPaused,
       sponsorSettings.metricsPaused,
       updateSponsorSettings,
     ],
@@ -640,14 +665,40 @@ export default function AdManager({
         [kind]: paused,
       };
 
+      // Completed slots must reach the database while their type is still
+      // accepted; after the pause the RPC correctly rejects new events.
+      if (paused) {
+        await flushPendingSponsorLogs({
+          storage: window.localStorage,
+          churchId,
+        });
+      }
+
       await updateSponsorSettings({
-        metricsEnabled:
-          (activeSponsorCounts.NORMAL > 0 || activeSponsorCounts.MASTER > 0) &&
-          !(nextPaused.NORMAL && nextPaused.MASTER),
+        metricsEnabled: sponsorSettings.metricsEnabled,
         metricsPaused: nextPaused,
       });
     },
-    [activeSponsorCounts, sponsorSettings.metricsPaused, updateSponsorSettings],
+    [
+      activeSponsorCounts,
+      churchId,
+      sponsorSettings.metricsEnabled,
+      sponsorSettings.metricsPaused,
+      updateSponsorSettings,
+    ],
+  );
+
+  const updatePlaybackPause = useCallback(
+    async (paused) => {
+      if (paused) {
+        await flushPendingSponsorLogs({
+          storage: window.localStorage,
+          churchId,
+        });
+      }
+      await updateSponsorSettings({ playbackPaused: paused });
+    },
+    [churchId, updateSponsorSettings],
   );
 
   const handleCreateAd = async () => {
@@ -692,6 +743,7 @@ export default function AdManager({
   const saveEditAd = async () => {
     if (!editingAd) return;
     let ad = normalizeAd(editingAd);
+    const currentAd = ads.find((item) => item.id === editingAd.id);
 
     if (!ad.name.trim()) {
       toast.error("Digite um nome para o patrocínio");
@@ -707,24 +759,39 @@ export default function AdManager({
       return;
     }
 
+    if (!currentAd) {
+      toast.error("Patrocínio não encontrado para atualizar");
+      return;
+    }
+
+    const isCroppingSavedImage =
+      editingAd.mediaType === "image" &&
+      editingAd.sourceType === "supabase" &&
+      JSON.stringify(editingAd.imageCrop || null) !==
+        editingAd.originalImageCrop;
+    const shouldUploadMedia = Boolean(ad.pendingFile) || isCroppingSavedImage;
+
     setSavingAd(true);
+    let uploadedUrl = "";
     try {
-      ad = normalizeAd(await uploadPendingMedia(ad));
-      const hasNewPendingFile = ad.pendingFile !== editingAd.pendingFile;
-      const isCroppingSavedImage =
-        editingAd.mediaType === "image" &&
-        editingAd.sourceType === "supabase" &&
-        Boolean(editingAd.imageCrop);
-      // uploadedUrl is the URL to keep/overwrite after update
-      // - new pending file: use the new uploaded URL
-      // - cropping a saved image: keep the current URL (crop baked in)
-      // - otherwise: no new upload, preserve existing URL
-      const shouldKeepCurrentUrl = hasNewPendingFile || isCroppingSavedImage;
-      const uploadedUrl = shouldKeepCurrentUrl ? ad.src : "";
-      if (ad.mediaType === "video" && !uploadedUrl)
+      if (shouldUploadMedia) {
+        ad = normalizeAd(await uploadPendingMedia(ad));
+        uploadedUrl = ad.src;
+      }
+
+      const hasMediaChange =
+        ad.src !== currentAd.src || ad.mediaType !== currentAd.mediaType;
+      if (ad.mediaType === "video" && hasMediaChange && !uploadedUrl)
         await validatePublicVideoSource(ad.src);
-      const previousMediaUrl =
-        ads.find((item) => item.id === editingAd.id)?.src || "";
+
+      if (!hasPersistedSponsorChanges(currentAd, ad)) {
+        toast.message("Nenhuma alteração para salvar.");
+        setEditDialogOpen(false);
+        setEditingAd(null);
+        return;
+      }
+
+      const previousMediaUrl = currentAd.src || "";
       const updatedAd = await updateAd(editingAd.id, ad);
       if (!updatedAd)
         throw new Error("O banco não retornou o patrocínio atualizado");
@@ -761,7 +828,8 @@ export default function AdManager({
     const isAdjustingSavedImage =
       editingAd.mediaType === "image" &&
       editingAd.sourceType === "supabase" &&
-      Boolean(editingAd.imageCrop);
+      JSON.stringify(editingAd.imageCrop || null) !==
+        editingAd.originalImageCrop;
     if (
       previousMediaUrl &&
       (editingAd.src !== previousMediaUrl || isAdjustingSavedImage)
@@ -818,6 +886,7 @@ export default function AdManager({
         publicTelaoPath={publicTelaoPath}
         metricsEnabled={sponsorSettings.metricsEnabled}
         metricsPaused={sponsorSettings.metricsPaused}
+        playbackPaused={sponsorSettings.playbackPaused}
         activeCounts={activeSponsorCounts}
         onMetricsToggle={async (checked) => {
           try {
@@ -846,6 +915,22 @@ export default function AdManager({
               error instanceof Error
                 ? error.message
                 : "Erro ao salvar a configuração.",
+            );
+          }
+        }}
+        onPlaybackPauseToggle={async (paused) => {
+          try {
+            await updatePlaybackPause(paused);
+            toast.success(
+              paused
+                ? "Programação pausada no ciclo atual."
+                : "Programação retomada do ponto em que foi pausada.",
+            );
+          } catch (error) {
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Erro ao atualizar a programação.",
             );
           }
         }}
@@ -1002,6 +1087,7 @@ export default function AdManager({
                   >
                     Patrocinador
                   </SortableTableHead>
+                  <TableHead className="w-[145px]">Cadastro</TableHead>
                   <TableHead className="w-[130px]">Última exibição</TableHead>
                   <SortableTableHead
                     column="totalSeconds"
@@ -1049,6 +1135,13 @@ export default function AdManager({
                       </div>
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
+                      {formatRegistrationDate(ad.createdAt) ? (
+                        <time dateTime={ad.createdAt}>
+                          {formatRegistrationDate(ad.createdAt)}
+                        </time>
+                      ) : "—"}
+                    </TableCell>
+                    <TableCell className="text-sm text-muted-foreground">
                       {formatDateTime(ad.lastDisplayedAt)}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
@@ -1082,7 +1175,11 @@ export default function AdManager({
                         <Button
                           size="sm"
                           onClick={() => {
-                            setEditingAd(ad);
+                            setEditingAd({
+                              ...ad,
+                              type: ad.type === "MASTER" ? "MASTER" : "NORMAL",
+                              originalImageCrop: JSON.stringify(ad.imageCrop || null),
+                            });
                             setEditDialogOpen(true);
                           }}
                         >
@@ -1157,6 +1254,12 @@ export default function AdManager({
                         <dt className="font-medium text-foreground/80">Última exibição</dt>
                         <dd className="truncate">{formatDateTime(ad.lastDisplayedAt)}</dd>
                       </div>
+                      <div className="min-w-0">
+                        <dt className="font-medium text-foreground/80">Cadastro</dt>
+                        <dd className="truncate">
+                          {formatRegistrationDate(ad.createdAt) || "—"}
+                        </dd>
+                      </div>
                       <div>
                         <dt className="font-medium text-foreground/80">Tempo exibido</dt>
                         <dd>{formatDuration(ad.totalSeconds)}</dd>
@@ -1198,7 +1301,11 @@ export default function AdManager({
                     <Button
                       size="sm"
                       onClick={() => {
-                        setEditingAd(ad);
+                        setEditingAd({
+                          ...ad,
+                          type: ad.type === "MASTER" ? "MASTER" : "NORMAL",
+                          originalImageCrop: JSON.stringify(ad.imageCrop || null),
+                        });
                         setEditDialogOpen(true);
                       }}
                     >

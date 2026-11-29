@@ -123,7 +123,7 @@ export default function SponsorInterestPage() {
             Voltar para a página da igreja
           </Link>
           <div className="flex min-w-0 items-center gap-2 text-right text-sm font-medium text-muted-foreground">
-            <span className="truncate">{church.name}</span>
+            <span className="line-clamp-2 break-words">{church.name}</span>
             <img
               src={church.logo_url || "/brand/logo-telao-online.webp"}
               alt=""
@@ -133,7 +133,7 @@ export default function SponsorInterestPage() {
         </div>
 
         <div className="mt-8 grid gap-8 lg:grid-cols-[.86fr_1.14fr]">
-          <section className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
             <p className="eyebrow text-primary">Como funciona</p>
             <h1 className="mt-3 text-3xl font-semibold tracking-tight">
               Seja parceiro da festa.
@@ -156,7 +156,7 @@ export default function SponsorInterestPage() {
             )}
           </section>
 
-          <section className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
+          <section className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-8">
             <p className="eyebrow text-primary">Manifestar interesse</p>
             <h2 className="mt-3 text-2xl font-semibold tracking-tight">
               Vamos conversar sobre sua parceria.
@@ -179,6 +179,7 @@ export default function SponsorInterestPage() {
                     }))
                   }
                   placeholder="Seu nome completo"
+                  className="h-11"
                 />
               </div>
               <div className="space-y-2">
@@ -194,6 +195,7 @@ export default function SponsorInterestPage() {
                     }))
                   }
                   placeholder="Nome da empresa"
+                  className="h-11"
                 />
               </div>
               <div className="space-y-2">
@@ -211,6 +213,7 @@ export default function SponsorInterestPage() {
                     }))
                   }
                   placeholder="https://instagram.com/suaempresa ou https://suaempresa.com"
+                  className="h-11"
                 />
                 <p className="text-xs text-muted-foreground">
                   Informe um perfil de rede social ou o site da empresa para a

@@ -323,7 +323,7 @@ export async function validateVideoForUpload(file) {
   return duration;
 }
 
-/** Validates video duration using HTML5 Video metadata, throws if > 30s. */
+/** Validates video duration using HTML5 Video metadata. */
 export async function validateVideoDuration(file) {
   const duration = await getVideoDurationSeconds(file);
   if (duration > MAX_VIDEO_DURATION_SECONDS) {

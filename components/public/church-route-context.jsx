@@ -49,7 +49,7 @@ function ChurchGate({ children }) {
     return <LoadingState fullScreen label="Carregando igreja..." />;
   if (!context.church)
     return (
-      <main className="grid min-h-screen place-items-center bg-background p-6 text-center text-destructive">
+      <main className="grid min-h-dvh place-items-center bg-background p-4 text-center text-destructive sm:p-6">
         {context.error}
       </main>
     );

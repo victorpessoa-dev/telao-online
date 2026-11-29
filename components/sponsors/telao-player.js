@@ -25,7 +25,7 @@ import { BRAND } from "@/lib/constants/brand";
 
 const ADS_CACHE_KEY = "telao-online:telao:ads-cache";
 const LOG_QUEUE_KEY = SPONSOR_LOG_QUEUE_PREFIX.slice(0, -1);
-const ADS_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+const ADS_REFRESH_INTERVAL_MS = 15 * 1000;
 const INACTIVE_TELAO_REFRESH_INTERVAL_MS = 10 * 1000;
 const LOG_FLUSH_INTERVAL_MS = 90 * 1000;
 const LOG_BATCH_SIZE = 100;
@@ -56,6 +56,32 @@ function readLogQueue(key) {
     return Array.isArray(value) ? value : [];
   } catch {
     return [];
+  }
+}
+
+function readCachedTelao(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null");
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalValue(key, value) {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (error) {
+    console.warn("Não foi possível gravar o estado local do telão.", error);
+    return false;
+  }
+}
+
+function removeLocalValue(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch (error) {
+    console.warn("Não foi possível limpar o estado local do telão.", error);
   }
 }
 
@@ -164,11 +190,13 @@ export default function TelaoPlayer({
   const [isOfflineCache, setIsOfflineCache] = useState(false);
   const [eventActive, setEventActive] = useState(null);
   const [globalSchedule, setGlobalSchedule] = useState(null);
+  const [mediaErrorAdId, setMediaErrorAdId] = useState(null);
   const adsRef = useRef([]);
   const currentIndexRef = useRef(0);
   const lastSignatureRef = useRef("");
   const lastContentVersionRef = useRef(null);
   const lastScheduleVersionRef = useRef(null);
+  const lastScheduleStateRef = useRef(null);
   const globalScheduleRef = useRef(null);
   const serverClockOffsetRef = useRef(0);
   const officialDisplayRef = useRef(null);
@@ -178,8 +206,8 @@ export default function TelaoPlayer({
   const flushTimerRef = useRef(null);
   const rotationTimerRef = useRef(null);
   const advancingRef = useRef(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const pauseStartTimeRef = useRef(Date.now());
+  const mediaReadyRef = useRef(new Set());
+  const mediaFailedRef = useRef(new Set());
   const flushingLogsRef = useRef(false);
   const imagePreloadsRef = useRef(new Map());
   const displayScope = churchId || churchSlug || "default";
@@ -262,25 +290,17 @@ export default function TelaoPlayer({
   }, []);
 
   useEffect(() => {
-    const metricsPaused =
-      kind !== "ALL" && Boolean(sponsorSettings.metricsPaused?.[kind]);
-    if (
-      !loaded ||
-      (eventActive !== false && sponsorSettings.metricsEnabled && !metricsPaused)
-    )
-      return;
-    // Once disabled or paused, pending local impressions must not look valid
-    // in the admin preview and must not be sent in a later batch.
+    if (!loaded || (eventActive !== false && sponsorSettings.metricsEnabled)) return;
+    // Ending the event invalidates its session. A per-kind pause intentionally
+    // does not: it must be possible to resume the same programme/session.
     officialDisplayRef.current = null;
     officialDisplayCandidateRef.current = null;
-    localStorage.removeItem(logQueueKey);
+    removeLocalValue(logQueueKey);
   }, [
     eventActive,
-    kind,
     loaded,
     logQueueKey,
     sponsorSettings.metricsEnabled,
-    sponsorSettings.metricsPaused,
   ]);
 
   const preloadUpcomingImages = useCallback((items, currentItemIndex = 0) => {
@@ -322,7 +342,7 @@ export default function TelaoPlayer({
         .filter((item) => item?.mediaType === "image" && item.src)
         .map((item) => preload(item.src)),
     );
-  }, [ads, currentIndex]);
+  }, []);
 
   const enqueueLog = useCallback(
     (log) => {
@@ -339,7 +359,10 @@ export default function TelaoPlayer({
         eventId: createEventId(),
       };
       currentQueue.push(nextLog);
-      localStorage.setItem(logQueueKey, JSON.stringify(currentQueue));
+      // Metrics must never interrupt playback. If persistence is unavailable,
+      // the visible programme keeps advancing and the operator can recover the
+      // storage problem without a frozen screen.
+      writeLocalValue(logQueueKey, JSON.stringify(currentQueue));
     },
     [logQueueKey],
   );
@@ -397,9 +420,9 @@ export default function TelaoPlayer({
       }
       pending = unconfirmed;
       if (pending.length) {
-        localStorage.setItem(logQueueKey, JSON.stringify(pending));
+        writeLocalValue(logQueueKey, JSON.stringify(pending));
       } else {
-        localStorage.removeItem(logQueueKey);
+        removeLocalValue(logQueueKey);
       }
     } finally {
       flushingLogsRef.current = false;
@@ -454,8 +477,9 @@ export default function TelaoPlayer({
           lastSignatureRef.current = "";
           lastContentVersionRef.current = null;
           lastScheduleVersionRef.current = null;
-          localStorage.removeItem(cacheKey);
-          localStorage.removeItem(logQueueKey);
+          lastScheduleStateRef.current = null;
+          removeLocalValue(cacheKey);
+          removeLocalValue(logQueueKey);
           return false;
         }
         setEventActive(true);
@@ -463,6 +487,7 @@ export default function TelaoPlayer({
         publicSettings = payload.settings || {};
         lastContentVersionRef.current = payload.version ?? null;
         lastScheduleVersionRef.current = payload.schedule?.version ?? null;
+        lastScheduleStateRef.current = payload.schedule?.updatedAt ?? null;
         payloadSchedule = payload.schedule || null;
         setGlobalSchedule(payloadSchedule);
         globalScheduleRef.current = payloadSchedule;
@@ -554,7 +579,7 @@ export default function TelaoPlayer({
 
       setIsOfflineCache(false);
       lastSignatureRef.current = nextSignature;
-      localStorage.setItem(
+      writeLocalValue(
         cacheKey,
         JSON.stringify({
           ads: scheduledAds,
@@ -566,7 +591,7 @@ export default function TelaoPlayer({
       );
       return true;
     } catch {
-      const cached = JSON.parse(localStorage.getItem(cacheKey) || "null");
+      const cached = readCachedTelao(cacheKey);
       if (cached?.ads?.length) {
         const cachedSettings = mergeSponsorSettings(
           cached.sponsorSettings || emptyTelaoSettings,
@@ -618,8 +643,9 @@ export default function TelaoPlayer({
         lastSignatureRef.current = "";
         lastContentVersionRef.current = null;
         lastScheduleVersionRef.current = null;
-        localStorage.removeItem(cacheKey);
-        localStorage.removeItem(logQueueKey);
+        lastScheduleStateRef.current = null;
+        removeLocalValue(cacheKey);
+        removeLocalValue(logQueueKey);
         return;
       }
       const wasInactive = eventActive !== true;
@@ -629,11 +655,20 @@ export default function TelaoPlayer({
       const hasScheduleChange =
         lastScheduleVersionRef.current !== null &&
         String(payload.scheduleVersion) !== String(lastScheduleVersionRef.current);
-      if (wasInactive || hasContentChange || hasScheduleChange) {
+      const hasScheduleStateChange =
+        lastScheduleStateRef.current !== null &&
+        String(payload.scheduleUpdatedAt) !== String(lastScheduleStateRef.current);
+      if (wasInactive || hasScheduleChange || hasScheduleStateChange) {
         carregarAnuncios();
+      } else if (hasContentChange) {
+        // Content mutations prepare a new schedule for a shared boundary.
+        // Keep the loaded list intact until that schedule version becomes
+        // active, so an in-progress cycle always reaches every sponsor.
+        lastContentVersionRef.current = payload.version;
       } else if (lastContentVersionRef.current === null) {
         lastContentVersionRef.current = payload.version;
         lastScheduleVersionRef.current = payload.scheduleVersion ?? null;
+        lastScheduleStateRef.current = payload.scheduleUpdatedAt ?? null;
       }
     } catch {
       // The cached playlist keeps running until connectivity returns.
@@ -641,7 +676,8 @@ export default function TelaoPlayer({
   }, [cacheKey, carregarAnuncios, churchSlug, eventActive, logQueueKey]);
 
   const avancarAd = useCallback(async () => {
-    if (ads.length === 0 || advancingRef.current) return;
+    if (ads.length === 0 || advancingRef.current || sponsorSettings.playbackPaused)
+      return;
     advancingRef.current = true;
     if (rotationTimerRef.current) window.clearTimeout(rotationTimerRef.current);
 
@@ -662,7 +698,12 @@ export default function TelaoPlayer({
     );
 
     try {
-      if (sponsorSettings.metricsEnabled && !metricsPaused) {
+      if (
+        sponsorSettings.metricsEnabled &&
+        !metricsPaused &&
+        mediaReadyRef.current.has(currentAd.id) &&
+        !mediaFailedRef.current.has(currentAd.id)
+      ) {
         const officialDisplay = officialDisplayRef.current;
         if (officialDisplay) {
           await registrarExibicao({
@@ -701,6 +742,7 @@ export default function TelaoPlayer({
     sponsorSettings.metricsEnabled,
     sponsorSettings.mediaDurations,
     sponsorSettings.metricsPaused,
+    sponsorSettings.playbackPaused,
   ]);
 
   useEffect(() => {
@@ -740,13 +782,10 @@ export default function TelaoPlayer({
   useEffect(() => {
     if (!loaded || ads.length === 0) return undefined;
 
-    // Se o player estiver pausado, não iniciar o timer e apenas atualizar
-    // o startTimeRef para refletir o tempo decorrido até o pause.
-    if (isPaused) {
-      const elapsedSincePause = Date.now() - pauseStartTimeRef.current;
-      // Ajusta o startTimeRef como se o tempo tivesse continuado decorrendo
-      // assim que retomarmos, o cálculo de posição será correto.
-      startTimeRef.current = Date.now() - (Date.now() - pauseStartTimeRef.current - (Date.now() - startTimeRef.current));
+    // The server freezes the schedule clock at pausedAt. Do not create a
+    // local timer while paused: this preserves the exact cycle and item for
+    // every display and prevents an incomplete cycle from being skipped.
+    if (sponsorSettings.playbackPaused) {
       return undefined;
     }
 
@@ -778,9 +817,8 @@ export default function TelaoPlayer({
     currentIndex,
     globalSchedule,
     loaded,
-    isPaused,
-    pauseStartTimeRef,
     sponsorSettings.mediaDurations,
+    sponsorSettings.playbackPaused,
   ]);
 
   useEffect(() => {
@@ -816,19 +854,18 @@ export default function TelaoPlayer({
     };
   }, [checkContentVersion, eventActive, flushLogQueue]);
 
+  useEffect(() => {
+    const activatesAt = Date.parse(globalSchedule?.activatesAt || "");
+    if (!Number.isFinite(activatesAt)) return undefined;
+    const delay = activatesAt - (Date.now() + serverClockOffsetRef.current);
+    if (delay <= 0) return undefined;
 
-  const togglePause = () => {
-    setIsPaused(!isPaused);
-    if (!isPaused) {
-      // Retomando: ajustar startTimeRef para contar o tempo que ficou pausado
-      const pausedDuration = Date.now() - pauseStartTimeRef.current;
-      startTimeRef.current = Date.now() - pausedDuration;
-      pauseStartTimeRef.current = Date.now();
-    } else {
-      // Pausando: registrar quando começou o pause
-      pauseStartTimeRef.current = Date.now();
-    }
-  };
+    // A programme update is prepared by the database for a shared boundary.
+    // Wake at that boundary rather than waiting for the periodic version poll.
+    const timer = window.setTimeout(checkContentVersion, delay + 75);
+    return () => window.clearTimeout(timer);
+  }, [checkContentVersion, globalSchedule]);
+
   const telaoProfile = useTelaoProfile();
   const currentAd = useMemo(
     () => ads[currentIndex] || ads[0],
@@ -873,6 +910,15 @@ export default function TelaoPlayer({
     if (backgroundMode === "never") return false;
     return true;
   }, [backgroundMode, design?.backgroundUrl, design?.enabled, masterOnlyMode]);
+  const handleMediaReady = useCallback((adId) => {
+    mediaReadyRef.current.add(adId);
+    mediaFailedRef.current.delete(adId);
+    setMediaErrorAdId((current) => (current === adId ? null : current));
+  }, []);
+  const handleMediaError = useCallback((adId) => {
+    mediaFailedRef.current.add(adId);
+    setMediaErrorAdId(adId);
+  }, []);
 
   if (!loaded) {
     return (
@@ -958,6 +1004,9 @@ export default function TelaoPlayer({
               <TelaoMedia
                 ad={currentAd}
                 design={masterOnlyMode ? undefined : design}
+                transparentBackground={showBackground}
+                onMediaReady={handleMediaReady}
+                onMediaError={handleMediaError}
               />
             </div>
           </>
@@ -966,9 +1015,20 @@ export default function TelaoPlayer({
             <TelaoMedia
               ad={currentAd}
               design={masterOnlyMode ? undefined : design}
+              transparentBackground={showBackground}
+              onMediaReady={handleMediaReady}
+              onMediaError={handleMediaError}
             />
           </div>
         )}
+        {mediaErrorAdId === currentAd.id ? (
+          <p
+            role="alert"
+            className="absolute bottom-3 left-3 rounded-md bg-red-950/90 px-3 py-2 text-xs font-semibold text-red-100 shadow-lg"
+          >
+            Não foi possível carregar a mídia deste patrocinador. A exibição não será contabilizada.
+          </p>
+        ) : null}
       </div>
 
     </main>

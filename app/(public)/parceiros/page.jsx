@@ -44,7 +44,7 @@ function ChurchCard({ church, index, reduceMotion }) {
     >
       <Link
         href={`/${church.slug}`}
-        className="group flex h-full min-h-80 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition duration-200 hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex h-full min-h-80 flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition duration-200 active:scale-[0.99] hover:-translate-y-1 hover:border-primary/60 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none"
       >
         <div className="relative h-40 shrink-0 overflow-hidden bg-gradient-to-br from-primary/25 via-sky-100 to-background sm:h-44">
           {church.cover_url ? (
@@ -64,7 +64,7 @@ function ChurchCard({ church, index, reduceMotion }) {
               className="h-full w-full object-contain p-1"
             />
           </div>
-          <h2 className="mt-8 truncate text-xl font-semibold group-hover:text-primary">
+          <h2 className="mt-8 line-clamp-2 break-words text-xl font-semibold group-hover:text-primary">
             {church.name}
           </h2>
           {church.city ? (
@@ -124,7 +124,7 @@ export default function PartnersPage() {
   }, [churches, query]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background">
+    <div className="flex min-h-dvh flex-col bg-background">
       <PublicNavbar />
       <main className="public-page-shell mx-auto w-full min-w-0 max-w-[1600px] flex-1 px-4 py-8 sm:px-6 md:px-8 lg:px-10">
         <motion.header initial={reduceMotion ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : 0.32, ease: "easeOut" }} className="max-w-2xl">
@@ -132,7 +132,7 @@ export default function PartnersPage() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight sm:text-4xl">Encontre a sua igreja</h1>
           <p className="mt-4 leading-7 text-muted-foreground">Conheça as igrejas com perfil público ativo no Telão Online.</p>
         </motion.header>
-        <div className="relative mt-8 max-w-lg"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por igreja ou cidade" className="h-11 pl-10" aria-label="Buscar igreja por nome ou cidade" /></div>
+        <div className="relative mt-8 max-w-lg"><Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar por igreja ou cidade" className="h-12 pl-10" aria-label="Buscar igreja por nome ou cidade" /></div>
         {loading ? <DirectorySkeleton /> : null}
         {!loading && visibleChurches.length ? <section aria-label="Igrejas disponíveis" className="mt-10 grid auto-rows-fr gap-5 sm:grid-cols-2 lg:grid-cols-3">{visibleChurches.map((church, index) => <ChurchCard key={church.id} church={church} index={index} reduceMotion={reduceMotion} />)}</section> : null}
         {!loading && !visibleChurches.length ? <div className="mt-10 rounded-2xl border border-dashed border-border p-8 text-center text-muted-foreground"><Building2 className="mx-auto h-7 w-7" /><p className="mt-3 text-sm">{churches.length ? "Nenhuma igreja encontrada para esta busca." : "Ainda não há igrejas públicas disponíveis."}</p></div> : null}

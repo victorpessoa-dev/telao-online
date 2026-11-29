@@ -18,6 +18,8 @@ export function YouTubeVideo({
   endOffset = 1.5,
   repeatUntilLimit = false,
   cropPercent = 8,
+  onReady,
+  onError,
 }) {
   const frameRef = useRef(null);
   const playbackPollRef = useRef(null);
@@ -50,6 +52,7 @@ export function YouTubeVideo({
           typeof event.data === "string" ? JSON.parse(event.data) : event.data;
         if (payload?.event === "onStateChange" && payload.info === 1) {
           setIsPlaying(true);
+          onReady?.();
         }
         if (payload?.event === "onStateChange" && payload.info === 0) {
           if (repeatUntilLimit) {
@@ -124,7 +127,7 @@ export function YouTubeVideo({
 
     window.addEventListener("message", handleMessage);
     return () => window.removeEventListener("message", handleMessage);
-  }, [endOffset, onEnded, repeatUntilLimit]);
+  }, [endOffset, onEnded, onReady, repeatUntilLimit]);
 
   return (
     <div className={`relative overflow-hidden ${className}`} style={style}>
@@ -176,6 +179,7 @@ export function YouTubeVideo({
             );
           }, 500);
         }}
+        onError={onError}
       />
     </div>
   );
@@ -326,6 +330,8 @@ export default function TelaoMedia({
   ad,
   design,
   transparentBackground = false,
+  onMediaReady,
+  onMediaError,
 }) {
   const backgroundColor = useMediaBackgroundColor(ad?.src, ad?.mediaType);
   const layoutEnabled = Boolean(design?.enabled);
@@ -362,17 +368,23 @@ export default function TelaoMedia({
   const mediaStyle = {
     width: "100%",
     height: "100%",
-    // The configured media area is the source of truth. Do not apply another
-    // responsive crop inside it: the uploaded image has already been cropped
-    // and must fill these exact dimensions.
-    objectFit: ad?.mediaType === "image" ? "fill" : "cover",
+    // Cover prevents black/empty strips when a sponsor asset has a different
+    // aspect ratio from the configured Telão area. If a layout explicitly
+    // requests contain, its surrounding background remains intentional.
+    objectFit: design?.objectFit === "contain" ? "contain" : "cover",
   };
 
   return (
     <div className="overflow-hidden" style={frameStyle}>
       {ad.mediaType === "video" ? (
         youtubeEmbedUrl ? (
-          <YouTubeVideo source={ad.src} style={mediaStyle} repeatUntilLimit />
+          <YouTubeVideo
+            source={ad.src}
+            style={mediaStyle}
+            repeatUntilLimit
+            onReady={() => onMediaReady?.(ad.id)}
+            onError={() => onMediaError?.(ad.id)}
+          />
         ) : (
           <video
             key={ad.id}
@@ -386,6 +398,8 @@ export default function TelaoMedia({
             disablePictureInPicture
             controlsList="nodownload nofullscreen noremoteplayback"
             tabIndex={-1}
+            onCanPlay={() => onMediaReady?.(ad.id)}
+            onError={() => onMediaError?.(ad.id)}
           />
         )
       ) : (
@@ -395,6 +409,8 @@ export default function TelaoMedia({
           className="relative block"
           style={mediaStyle}
           draggable={false}
+          onLoad={() => onMediaReady?.(ad.id)}
+          onError={() => onMediaError?.(ad.id)}
         />
       )}
     </div>
